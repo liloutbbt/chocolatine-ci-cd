@@ -1,0 +1,33 @@
+name: chocolatine
+
+on:
+  push:
+  pull_request:
+
+env:
+  MIRROR_URL: "git@github.com:liloutbbt/chocolatine-mirror.git"
+
+jobs:
+  check_cli:
+    name: CLI (C)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang make libcriterion-dev gcovr llvm libclang-rt-dev clang-tidy
+
+      - name: Build
+        run: make
+
+      - name: Tests
+        run: make tests_run
+
+      - name: Lint
+        run: make lint
