@@ -1,49 +1,84 @@
-# Infinite Calc
+# Chocolatine
 
-A calculator evaluating expressions on integers of any size, written twice. It handles any number of operations (`+`, `-`, `*`, `/`, `%`, `^`), the usual priorities, parentheses and unary minus.
+Projet Epitech : un pipeline CI/CD avec GitHub Actions pour l'application **Infinite Calc**.
+Il y a deux parties : `cli/` (en C) et `gui/` (en TypeScript).
 
-| Folder | Version | Stack |
-| --- | --- | --- |
-| [`cli/`](cli) | Command line | C, Makefile, Clang, Criterion, gcovr, clang-tidy |
-| [`gui/`](gui) | Web page | TypeScript, React, Vite, Vitest, ESLint |
+À chaque push, le pipeline vérifie que le code compile, que les tests passent et que le lint est bon.
+Si tout est vert, le code est copié (mirror) vers le dépôt Epitech, qui ne contient que du code validé.
 
-Both versions share the same use case and the same algorithms (numbers are decimal strings, no native big integers).
+Le workflow est dans `.github/workflows/chocolatine.yml`.
 
-> [!WARNING]
-> This code base is **not in a good state**. Your workflow is expected to catch it.
+## Quand le workflow se lance
 
-## CLI version (`cli/`)
+- `push` : à chaque push, sur toutes les branches.
+- `pull_request` : pour vérifier le code d'une PR avant de la merger.
 
-Requirements: `clang`, `make`, `libcriterion-dev`, `gcovr`, `llvm` (for `llvm-cov`), `libclang-rt-dev`, `clang-tidy`.
+Le mirror ne se fait que sur un `push`, jamais sur une pull request.
 
-| Command | Purpose |
-| --- | --- |
-| `make` | Build the `infinite_calc` executable |
-| `make tests_run` | Build and run the unit tests |
-| `make coverage` | Print the coverage report of the last `make tests_run` |
-| `make lint` | Check the code quality with `clang-tidy` |
-| `make clean` / `make fclean` / `make re` | Usual cleaning rules |
+## Les jobs
 
-Usage:
-
-```sh
-./infinite_calc "(2 + 3) * 4 - 10 / 3"
-./infinite_calc 123456789123456789 x 987654321987654321 + 1
+```
+Check CLI  ──┐
+             ├──> Push to mirror
+Check GUI  ──┘
 ```
 
-The arguments are joined with spaces, so the expression can be quoted as a whole or not. Quote it when it contains `*` or parentheses, as the shell interprets them; `x` can be used instead of `*`.
-`/` is the integer division, truncated toward zero, and `%` its remainder (same sign as the dividend). `^` is the power: it has the highest priority and is right associative (`2 ^ 3 ^ 2` is `2 ^ 9`, `-2 ^ 2` is `-4`); negative exponents are rejected.
-The program exits with `84` on error (invalid expression, division by zero, negative exponent).
+Check CLI et Check GUI tournent **en parallèle**. Push to mirror attend les deux (`needs`).
+Si un seul check échoue, le workflow est rouge et le mirror ne se fait pas.
 
-## GUI version (`gui/`)
+### Check CLI
 
-Requirements: Node.js 24 (LTS).
+Dossier `cli/`, sur `ubuntu-latest`.
 
-| Command | Purpose |
-| --- | --- |
-| `npm ci` | Install the dependencies from `package-lock.json` |
-| `npm run build` | Type-check and build the site into `dist/` |
-| `npm test` | Run the unit tests |
-| `npm run coverage` | Run the unit tests and print the coverage report |
-| `npm run lint` | Check the code quality with ESLint |
-| `npm run dev` | Start a local server to use the calculator |
+| Étape | Commande |
+|---|---|
+| Installer les outils | `apt-get install` (clang, make, criterion, gcovr, clang-tidy...) |
+| Build | `make` |
+| Tests | `make tests_run` |
+| Couverture | `make coverage` |
+| Lint | `make lint` |
+
+### Check GUI
+
+Dossier `gui/`, dans le conteneur `node:24`.
+
+| Étape | Commande |
+|---|---|
+| Cache npm | `actions/cache` sur `~/.npm` |
+| Cache TypeScript | `actions/cache` sur `tsconfig.tsbuildinfo` |
+| Installer les dépendances | `npm ci` |
+| Build | `npm run build` |
+| Tests et couverture | `npm run coverage` |
+| Lint | `npm run lint` |
+
+### Push to mirror
+
+Il récupère tout l'historique (`fetch-depth: 0`), puis pousse la branche vers le dépôt Epitech
+avec `yesolutions/mirror-action`. Il n'installe rien, c'est un job léger.
+
+## Mes choix
+
+- **Seulement 3 actions externes** : `actions/checkout`, `actions/cache` et `yesolutions/mirror-action`, comme demandé dans le sujet. Le reste utilise les commandes du projet (`make`, `npm`).
+- **`container: node:24`** : `actions/setup-node` n'est pas autorisée, donc j'utilise une image Docker qui contient déjà Node.
+- **`npm ci` et pas `npm install`** : `npm ci` installe exactement les versions du `package-lock.json` et ne le modifie pas. L'installation est donc toujours la même, ce qu'on veut en CI.
+- **Cache** : un cache pour les dépendances npm (clé = hash du `package-lock.json`) et un cache pour la compilation TypeScript (clé = hash de `gui/src`). Le pipeline est plus rapide.
+- **Timeouts** : 10 min par job de check, 5 min pour les installations et pour le mirror. Un job bloqué ne tourne pas indéfiniment (par défaut, c'est 360 min).
+- **Versions** : `checkout@v7`, `cache@v5`, `mirror-action@v0.7.0`, ce sont les dernières versions.
+- **`PUSH_ALL_REFS: "false"`** : par défaut, l'action pousse toutes les branches. Là, elle ne pousse que la branche qui vient d'être validée.
+- **`if: github.repository == 'liloutbbt/chocolatine-source'`** sur tous les jobs :
+  - évite une boucle de mirror (le workflow est aussi copié dans le dépôt Epitech) ;
+  - le dépôt Epitech ne reçoit que du code déjà validé, donc pas besoin de refaire les checks, et l'organisation n'a pas de minutes Actions.
+- **`GIT_SSH_NO_VERIFY_HOST: "true"`** : la version 0.7.0 de mirror-action a un bug, le fichier `known_hosts` n'est pas lu (`~` n'est pas remplacé). La correction n'est pas encore mergée ([PR #19](https://github.com/yesolutions/mirror-action/pull/19)).
+
+## Les secrets
+
+- Clé SSH créée avec `ssh-keygen -t ed25519`.
+- La **clé publique** est sur mon compte GitHub, autorisée pour l'organisation Epitech (SSO).
+- La **clé privée** est dans le secret `GIT_SSH_PRIVATE_KEY` du dépôt source. Elle n'est jamais dans le code ni dans l'historique, et GitHub l'affiche `***` dans les logs.
+
+## Lancer les vérifications en local
+
+```sh
+cd cli && make && make tests_run && make lint
+cd gui && npm ci && npm run build && npm run coverage && npm run lint
+```
