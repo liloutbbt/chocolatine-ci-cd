@@ -7,6 +7,7 @@ on:
 jobs:
   check_cli:
     name: Check CLI
+    if: github.repository == 'liloutbbt/chocolatine-source'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -36,6 +37,7 @@ jobs:
 
   check_gui:
     name: Check GUI
+    if: github.repository == 'liloutbbt/chocolatine-source'
     runs-on: ubuntu-latest
     container: node:24
     timeout-minutes: 10
