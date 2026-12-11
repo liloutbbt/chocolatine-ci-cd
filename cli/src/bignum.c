@@ -72,8 +72,7 @@ static bool parse(const char *str, number_t *out)
         return false;
     }
     out->neg = *str == '-';
-    out->mag = strdup(out->neg ? str + 1 : str);
-    if (out->mag == NULL) {
+    out->mag = strip_zeros(strdup(out->neg ? str + 1 : str));    if (out->mag == NULL) {
         return false;
     }
     if (strcmp(out->mag, "0") == 0) {
@@ -116,7 +115,7 @@ static char *mag_add(const char *lhs, const char *rhs)
     size_t lhs_len = strlen(lhs);
     size_t rhs_len = strlen(rhs);
     size_t len = lhs_len > rhs_len ? lhs_len : rhs_len;
-    char *res = new_digits(len);
+    char *res = new_digits(len + 1);
     int carry = 0;
 
     if (res == NULL) {
@@ -125,9 +124,10 @@ static char *mag_add(const char *lhs, const char *rhs)
     for (size_t i = 0; i < len; i++) {
         int sum = to_digit(lhs, lhs_len, i) + to_digit(rhs, rhs_len, i) + carry;
 
-        res[len - 1 - i] = to_char(sum % BASE);
+        res[len - i] = to_char(sum % BASE);
         carry = sum / BASE;
     }
+    res[0] = to_char(carry);
     return strip_zeros(res);
 }
 
@@ -288,7 +288,7 @@ static char *op_div(number_t lhs, number_t rhs)
     if (strcmp(rhs.mag, "0") == 0) {
         return NULL;
     }
-    return mag_div(lhs.mag, rhs.mag);
+    return with_sign(lhs.neg != rhs.neg, mag_div(lhs.mag, rhs.mag));
 }
 
 static char *apply(const char *lhs_str, const char *rhs_str, operation_t operation)
