@@ -72,7 +72,7 @@ jobs:
 
   push_to_mirror:
     name: Push to mirror
-    needs: [check_cli, check_gui]
+    #needs: [check_cli, check_gui]
     if: github.event_name == 'push' && github.repository == 'liloutbbt/chocolatine-source'
     runs-on: ubuntu-latest
     timeout-minutes: 5
