@@ -72,7 +72,7 @@ jobs:
 
   push_to_mirror:
     name: Push to mirror
-    #needs: [check_cli, check_gui]
+    # needs: [check_cli, check_gui]
     if: github.event_name == 'push' && github.repository == 'liloutbbt/chocolatine-source'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -86,4 +86,4 @@ jobs:
         with:
           REMOTE: git@github.com:liloutbbt/chocolatine-mirror.git
           GIT_SSH_PRIVATE_KEY: ${{ secrets.GIT_SSH_PRIVATE_KEY }}
-          GIT_SSH_KNOWN_HOSTS: ${{ secrets.GIT_SSH_KNOWN_HOSTS }}
+          GIT_SSH_NO_VERIFY_HOST: "true"
