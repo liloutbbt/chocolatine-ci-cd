@@ -5,7 +5,7 @@
 //   power   := primary ('^' unary)?        (right associative)
 //   primary := '(' expr ')' | number
 import { add, div, mod, mul, pow, sub } from './bignum';
-
+ 
 const OPERATIONS: Record<string, (lhs: string, rhs: string) => string> = {
   '+': add,
   '-': sub,
@@ -14,22 +14,22 @@ const OPERATIONS: Record<string, (lhs: string, rhs: string) => string> = {
   '/': div,
   '%': mod,
 };
-
+ 
 export function evaluate(expression: string): string {
   let pos = 0;
-
+ 
   function peek(): string {
     while (/\s/.test(expression[pos] ?? '')) {
       pos++;
     }
     return expression[pos] ?? '';
   }
-
+ 
   function fail(): never {
     const found = peek();
     throw new Error(found ? `Unexpected "${found}" at position ${pos + 1}` : 'Unexpected end of expression');
   }
-
+ 
   function binary(next: () => string, operators: string): string {
     let res = next();
     for (let op = peek(); op !== '' && operators.includes(op); op = peek()) {
@@ -38,7 +38,7 @@ export function evaluate(expression: string): string {
     }
     return res;
   }
-
+ 
   function primary(): string {
     if (peek() === '(') {
       pos++;
@@ -56,7 +56,7 @@ export function evaluate(expression: string): string {
     pos += number[0].length;
     return number[0];
   }
-
+ 
   function power(): string {
     const base = primary();
     if (peek() === '^') {
@@ -65,7 +65,7 @@ export function evaluate(expression: string): string {
     }
     return base;
   }
-
+ 
   function unary(): string {
     if (peek() === '-') {
       pos++;
@@ -73,13 +73,14 @@ export function evaluate(expression: string): string {
     }
     return power();
   }
-
-  const term = () => binary(unary, '*x%');
-  const expr = () => binary(term, '+-/');
-
+ 
+  const term = () => binary(unary, '*x/%');
+  const expr = () => binary(term, '+-');
+ 
   const res = expr();
   if (peek() !== '') {
     fail();
   }
   return res;
 }
+ 
