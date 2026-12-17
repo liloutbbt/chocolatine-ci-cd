@@ -1,84 +1,120 @@
-# Chocolatine
+# Chocolatine ⚙️
 
-Projet Epitech : un pipeline CI/CD avec GitHub Actions pour l'application **Infinite Calc**.
-Il y a deux parties : `cli/` (en C) et `gui/` (en TypeScript).
+**Un pipeline CI/CD GitHub Actions qui compile, teste, mesure la couverture et analyse le code d'une application C + TypeScript, et ne publie que du code validé.**
 
-À chaque push, le pipeline vérifie que le code compile, que les tests passent et que le lint est bon.
-Si tout est vert, le code est copié (mirror) vers le dépôt Epitech, qui ne contient que du code validé.
+![GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF) ![C](https://img.shields.io/badge/CLI-C%20%2F%20clang-A8B9CC) ![TypeScript](https://img.shields.io/badge/GUI-TypeScript%20%2F%20React-3178C6) ![Tests](https://img.shields.io/badge/tests-Criterion%20%7C%20Vitest-25A162)
 
-Le workflow est dans `.github/workflows/chocolatine.yml`.
+## Contexte
 
-## Quand le workflow se lance
+Projet **DevOps** (module T-DOP-502) réalisé seule à **Epitech Marseille**, dans le cadre du **MSc Pro**, en décembre 2026.
 
-- `push` : à chaque push, sur toutes les branches.
-- `pull_request` : pour vérifier le code d'une PR avant de la merger.
+Objectif : écrire le pipeline d'intégration et de déploiement continus de l'application **Infinite Calc**, une calculatrice en précision arbitraire en deux parties :
 
-Le mirror ne se fait que sur un `push`, jamais sur une pull request.
+- `cli/` : une calculatrice en ligne de commande en **C** (`./infinite_calc "2 ^ 100 + 1"`) ;
+- `gui/` : une interface web en **TypeScript / React** (Vite).
 
-## Les jobs
+Le code fourni contenait des **bugs volontaires** : le pipeline devait les détecter, puis il fallait les corriger pour qu'il passe au vert.
 
+## Fonctionnement du pipeline
+
+Le workflow est dans [`.github/workflows/chocolatine.yml`](.github/workflows/chocolatine.yml). Il se lance à chaque `push` (toutes les branches) et à chaque `pull_request`.
+
+```mermaid
+flowchart LR
+    push([push / pull_request]) --> cli[Check CLI<br/>make · Criterion · gcovr · clang-tidy]
+    push --> gui[Check GUI<br/>npm ci · build · Vitest + couverture · ESLint]
+    cli --> mirror[Push to mirror<br/>SSH ed25519]
+    gui --> mirror
+    mirror --> epitech[(Dépôt de rendu Epitech)]
 ```
-Check CLI  ──┐
-             ├──> Push to mirror
-Check GUI  ──┘
-```
 
-Check CLI et Check GUI tournent **en parallèle**. Push to mirror attend les deux (`needs`).
-Si un seul check échoue, le workflow est rouge et le mirror ne se fait pas.
+Les deux jobs de vérification tournent **en parallèle**. Le mirror attend les deux (`needs`) : **si un seul check échoue, rien n'est publié**. Le mirror ne se fait que sur un `push`, jamais sur une pull request.
 
-### Check CLI
+### Check CLI (C)
 
-Dossier `cli/`, sur `ubuntu-latest`.
+Sur `ubuntu-latest`, dans `cli/` :
 
 | Étape | Commande |
-|---|---|
-| Installer les outils | `apt-get install` (clang, make, criterion, gcovr, clang-tidy...) |
+| --- | --- |
+| Installer les outils | `apt-get install` clang, make, Criterion, gcovr, llvm, clang-tidy |
 | Build | `make` |
-| Tests | `make tests_run` |
-| Couverture | `make coverage` |
-| Lint | `make lint` |
+| Tests unitaires (Criterion) | `make tests_run` |
+| Couverture (gcovr) | `make coverage` |
+| Analyse statique | `make lint` (clang-tidy, tous les avertissements traités comme des erreurs) |
 
-### Check GUI
+### Check GUI (TypeScript)
 
-Dossier `gui/`, dans le conteneur `node:24`.
+Dans un conteneur **`node:24`**, dans `gui/` :
 
 | Étape | Commande |
-|---|---|
-| Cache npm | `actions/cache` sur `~/.npm` |
-| Cache TypeScript | `actions/cache` sur `tsconfig.tsbuildinfo` |
+| --- | --- |
+| Cache npm et cache TypeScript | `actions/cache` |
 | Installer les dépendances | `npm ci` |
-| Build | `npm run build` |
-| Tests et couverture | `npm run coverage` |
-| Lint | `npm run lint` |
+| Build | `npm run build` (`tsc -b && vite build`) |
+| Tests et couverture | `npm run coverage` (Vitest + coverage-v8) |
+| Lint | `npm run lint` (ESLint) |
 
 ### Push to mirror
 
-Il récupère tout l'historique (`fetch-depth: 0`), puis pousse la branche vers le dépôt Epitech
-avec `yesolutions/mirror-action`. Il n'installe rien, c'est un job léger.
+Récupère tout l'historique (`fetch-depth: 0`) et pousse la branche validée vers le dépôt de rendu Epitech par **SSH**, avec `yesolutions/mirror-action`.
 
-## Mes choix
+## Choix techniques
 
-- **Seulement 3 actions externes** : `actions/checkout`, `actions/cache` et `yesolutions/mirror-action`, comme demandé dans le sujet. Le reste utilise les commandes du projet (`make`, `npm`).
-- **`container: node:24`** : `actions/setup-node` n'est pas autorisée, donc j'utilise une image Docker qui contient déjà Node.
-- **`npm ci` et pas `npm install`** : `npm ci` installe exactement les versions du `package-lock.json` et ne le modifie pas. L'installation est donc toujours la même, ce qu'on veut en CI.
-- **Cache** : un cache pour les dépendances npm (clé = hash du `package-lock.json`) et un cache pour la compilation TypeScript (clé = hash de `gui/src`). Le pipeline est plus rapide.
-- **Timeouts** : 10 min par job de check, 5 min pour les installations et pour le mirror. Un job bloqué ne tourne pas indéfiniment (par défaut, c'est 360 min).
-- **Versions** : `checkout@v7`, `cache@v5`, `mirror-action@v0.7.0`, ce sont les dernières versions.
-- **`PUSH_ALL_REFS: "false"`** : par défaut, l'action pousse toutes les branches. Là, elle ne pousse que la branche qui vient d'être validée.
-- **`if: github.repository == 'liloutbbt/chocolatine-source'`** sur tous les jobs :
-  - évite une boucle de mirror (le workflow est aussi copié dans le dépôt Epitech) ;
-  - le dépôt Epitech ne reçoit que du code déjà validé, donc pas besoin de refaire les checks, et l'organisation n'a pas de minutes Actions.
-- **`GIT_SSH_NO_VERIFY_HOST: "true"`** : la version 0.7.0 de mirror-action a un bug, le fichier `known_hosts` n'est pas lu (`~` n'est pas remplacé). La correction n'est pas encore mergée ([PR #19](https://github.com/yesolutions/mirror-action/pull/19)).
+- **3 actions externes maximum** (contrainte du sujet) : `actions/checkout`, `actions/cache` et `yesolutions/mirror-action`. Tout le reste passe par les commandes du projet (`make`, `npm`).
+- **`container: node:24`** : `actions/setup-node` n'était pas autorisée, j'utilise donc une image Docker qui contient déjà Node.
+- **`npm ci`** plutôt que `npm install` : installe exactement les versions du `package-lock.json`, sans le modifier. Le build est reproductible.
+- **Deux caches** : dépendances npm (clé = hash du `package-lock.json`) et compilation incrémentale TypeScript (clé = hash de `gui/src`).
+- **Timeouts** : 10 min par job de vérification, 5 min pour les installations et le mirror, au lieu des 360 min par défaut. Un job bloqué ne consomme pas de minutes inutilement.
+- **`PUSH_ALL_REFS: "false"`** : seule la branche qui vient d'être validée est poussée, pas toutes les branches.
+- **Condition `if: github.repository == 'liloutbbt/chocolatine-source'`** sur les jobs : le workflow est copié avec le code dans le dépôt Epitech. Sans cette condition, il s'y relancerait et tenterait un mirror vers lui-même. Le dépôt Epitech ne reçoit que du code déjà validé, il n'a donc pas besoin de refaire les vérifications.
 
-## Les secrets
+### Secrets
 
-- Clé SSH créée avec `ssh-keygen -t ed25519`.
-- La **clé publique** est sur mon compte GitHub, autorisée pour l'organisation Epitech (SSO).
-- La **clé privée** est dans le secret `GIT_SSH_PRIVATE_KEY` du dépôt source. Elle n'est jamais dans le code ni dans l'historique, et GitHub l'affiche `***` dans les logs.
+- Clé SSH générée avec `ssh-keygen -t ed25519`.
+- Clé **publique** ajoutée à mon compte GitHub et autorisée pour l'organisation Epitech (SSO).
+- Clé **privée** stockée dans le secret `GIT_SSH_PRIVATE_KEY` du dépôt source. Elle n'apparaît ni dans le code ni dans l'historique, et GitHub la masque (`***`) dans les logs.
+
+### Bug trouvé dans l'action de mirror
+
+En version 0.7.0, `yesolutions/mirror-action` ne lit pas le fichier `known_hosts` fourni (le `~` du chemin n'est pas remplacé), donc la connexion SSH échoue. La correction n'était pas encore mergée ([PR #19](https://github.com/yesolutions/mirror-action/pull/19)). Contournement : `GIT_SSH_NO_VERIFY_HOST: "true"`, qui désactive la vérification de l'hôte en attendant le correctif.
+
+## Technologies
+
+GitHub Actions, YAML, SSH (ed25519), Docker (`node:24`) · **C** : clang, Make, Criterion, gcovr, llvm-cov, clang-tidy · **TypeScript** : React 19, Vite, Vitest, ESLint, npm.
 
 ## Lancer les vérifications en local
 
 ```sh
-cd cli && make && make tests_run && make lint
+# CLI (nécessite clang, make, Criterion, gcovr, clang-tidy)
+cd cli && make && make tests_run && make coverage && make lint
+
+# GUI (nécessite Node.js 24)
 cd gui && npm ci && npm run build && npm run coverage && npm run lint
 ```
+
+> **Note sur ce dépôt** : c'est une copie de présentation du dépôt source `liloutbbt/chocolatine-source`, avec tout son historique. Les jobs sont limités au dépôt source par la condition `if: github.repository == ...`, ils apparaissent donc comme « skipped » ici et aucun mirror n'est tenté.
+
+## Ce que j'ai réalisé
+
+- **Le workflow complet** : deux jobs de vérification parallèles, mirror conditionné à leur réussite, caches, timeouts, conteneur Node, condition anti-boucle.
+- **La mise en place du déploiement par SSH** : génération de la clé ed25519, clé publique sur GitHub, clé privée dans les secrets.
+- **Le diagnostic du bug de l'action de mirror** (`known_hosts` ignoré) et son contournement documenté.
+- **La correction des bugs volontaires**, trouvés grâce au pipeline :
+  - **C** : erreur de compilation (`;` manquant), mauvais nom de fonction, retenue finale perdue dans l'addition, signe ignoré dans la division, zéros de tête non supprimés, priorité et associativité des opérateurs dans le parseur (`^` associatif à droite, `+`/`-` à gauche), puis les avertissements clang-tidy (accolades, nombres magiques, types `size_t`).
+  - **TypeScript** : erreurs de build (fonction mal nommée, types `string`/`number`, `any`, dépendances de `useEffect`), tests aux résultats attendus faux (`-2 + 5`, `-4 × -5`, `9 / 3`, `-2 ^ 2`), division au mauvais niveau de priorité, expression régulière de validation non ancrée, puis les erreurs ESLint (`var`, `!=`).
+
+## Ce que j'ai appris
+
+- Concevoir un pipeline CI/CD qui bloque le déploiement tant que tout n'est pas vert.
+- Paralléliser des jobs et les accélérer avec du cache et des timeouts.
+- Gérer un secret de déploiement (clé SSH) sans jamais l'exposer.
+- Lire le code d'une action tierce pour comprendre un échec et le contourner proprement.
+- Utiliser les outils de qualité de deux écosystèmes : Criterion, gcovr et clang-tidy en C ; Vitest et ESLint en TypeScript.
+
+---
+
+## English summary
+
+**Chocolatine** is a DevOps project from **Epitech Marseille (MSc Pro)**: a **GitHub Actions CI/CD pipeline** for *Infinite Calc*, an arbitrary-precision calculator with a **C command-line tool** and a **TypeScript/React GUI**. Two jobs run in parallel: the C job builds with `make`, runs **Criterion** unit tests, measures coverage with **gcovr** and lints with **clang-tidy**; the TypeScript job runs `npm ci` in a `node:24` container, builds, runs **Vitest** tests with coverage and **ESLint**. Only when both pass does a third job mirror the code to the Epitech submission repository over **SSH (ed25519 key stored in GitHub secrets)**. The pipeline uses npm/TypeScript caches, timeouts and at most 3 external actions.
+
+**My part:** the whole workflow, the SSH deployment setup, a documented workaround for a bug in the mirror action (`known_hosts` ignored), and fixing the intentional bugs planted in the C and TypeScript code. In this showcase copy, jobs are restricted to the original source repository, so they show as skipped.
